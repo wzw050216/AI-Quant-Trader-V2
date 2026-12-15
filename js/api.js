@@ -127,3 +127,53 @@ export async function getMarketKlines(symbol, interval, limit = 300) {
     isSynthetic: true
   };
 }
+export async function getMarketPrice(symbol) {
+  const cfg = getConfig();
+  const order = cfg.primarySource === 'okx'
+    ? ['okx', 'binance']
+    : ['binance', 'okx'];
+
+  for (const src of order) {
+    try {
+      await rateLimit(src);
+
+      let url;
+
+      if (src === 'binance') {
+        url = `https://fapi.binance.com/fapi/v1/ticker/price?symbol=${symbol}`;
+      } else {
+        url = `https://www.okx.com/api/v5/market/ticker?instId=${toOkxInstId(symbol)}`;
+      }
+
+      const res = await fetchWithTimeout(url, 10000);
+      if (!res.ok) throw new Error(`HTTP ${res.status}`);
+
+      const json = await res.json();
+      const price = src === 'binance'
+        ? Number(json.price)
+        : Number(json.data?.[0]?.last);
+
+      if (!Number.isFinite(price) || price <= 0) {
+        throw new Error('价格数据无效');
+      }
+
+      return {
+        symbol,
+        price,
+        source: src.toUpperCase(),
+        updatedAt: Date.now(),
+        isFallback: false
+      };
+    } catch (err) {
+      console.warn(`[API] ${src} price failed:`, err.message);
+    }
+  }
+
+  return {
+    symbol,
+    price: null,
+    source: 'UNAVAILABLE',
+    updatedAt: Date.now(),
+    isFallback: true
+  };
+}
