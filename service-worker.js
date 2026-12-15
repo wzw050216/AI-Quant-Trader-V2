@@ -13,8 +13,8 @@ const STATIC_ASSETS = [
   './js/backtest.js',
   './js/reports.js',
   './js/app.js',
-  './assets/icon-192.png',
-  './assets/icon-512.png'
+  './icon-192.png',
+  './icon-512.png'
 ];
 
 self.addEventListener('install', (event) => {
