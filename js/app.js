@@ -1,5 +1,5 @@
 import { getConfig, saveConfig, dbClearAll } from './storage.js';
-import { getMarketKlines } from './api.js';
+import { getMarketKlines, getMarketPrice } from './api.js';
 import { computeAllIndicators } from './indicators.js';
 import { evaluateMultiTimeframe } from './strategy.js';
 import {
@@ -146,7 +146,13 @@ async function refreshAllData() {
   const dot = document.getElementById('api-status-dot');
   const srcTag = document.getElementById('source-tag');
 
-  const [mainFeed, feed1d, feed4h, feed1h] = await Promise.all([
+  const [mainFeed, feed1d, feed4h, feed1h, liveQuote] = await Promise.all([
+  getMarketKlines(state.symbol, state.timeframe, 250),
+  getMarketKlines(state.symbol, '1d', 220),
+  getMarketKlines(state.symbol, '4h', 220),
+  getMarketKlines(state.symbol, '1h', 220),
+  getMarketPrice(state.symbol)
+]);
     getMarketKlines(state.symbol, state.timeframe, 250),
     getMarketKlines(state.symbol, '1d', 220),
     getMarketKlines(state.symbol, '4h', 220),
@@ -168,10 +174,10 @@ async function refreshAllData() {
   const last = state.candles[state.candles.length - 1];
   const prev = state.candles[state.candles.length - 2] || last;
   const changePct = ((last.close - prev.close) / prev.close) * 100;
-
+const currentPrice = liveQuote.price ?? last.close;
   const priceEl = document.getElementById('live-price');
   const chgEl = document.getElementById('live-change');
-  priceEl.textContent = last.close.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+  priceEl.textContent = currentPrice.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
   chgEl.textContent = `${changePct >= 0 ? '+' : ''}${changePct.toFixed(2)}%`;
   chgEl.className = `price-sub ${changePct >= 0 ? 'up' : 'down'}`;
 
@@ -186,8 +192,7 @@ async function refreshAllData() {
   document.getElementById('ind-adx').textContent = state.indicators.adx14[idx]?.toFixed(1) || '--';
   document.getElementById('ind-atr').textContent = state.indicators.atr14[idx]?.toFixed(2) || '--';
   document.getElementById('ind-hv').textContent = state.indicators.hv20[idx] ? `${state.indicators.hv20[idx].toFixed(1)}%` : '--';
-
-  // 多周期信号
+ // 多周期信号
   const sig = evaluateMultiTimeframe({
     candles1d: feed1d.candles,
     candles4h: feed4h.candles,
@@ -206,15 +211,15 @@ async function refreshAllData() {
     .join('');
 
   // 更新模拟盘与自动止盈止损检查
-  const acc = await markToMarketAndCheckTriggers(state.symbol, last.close);
-  renderSimAccount(acc, last.close);
+  const acc = await markToMarketAndCheckTriggers(state.symbol, currentPrice);
+  renderSimAccount(acc, currentPrice);
 
   // 更新 ATR 仓位建议
   const atrVal = state.indicators.atr14[idx];
   const sizing = calculateATRPositionSize({
     equity: acc.balance,
     riskPct: parseFloat(document.getElementById('risk-pct').value) || 1.5,
-    price: last.close,
+    price: currentPrice,
     atr: atrVal,
     atrMult: parseFloat(document.getElementById('risk-atr-mult').value) || 2.0
   });
@@ -228,14 +233,38 @@ async function refreshAllData() {
   // 自动生成最新研报预览
   state.latestReport = await generateDailyReport({
     symbol: state.symbol,
-    price: last.close,
+    price: currentPrice,
     changePct,
     signalResult: sig,
     indicators: state.indicators
   });
   document.getElementById('report-content').textContent = state.latestReport.summaryText;
 }
+let livePriceTimer = null;
+let isRefreshingLivePrice = false;
 
+async function refreshLivePrice() {
+  if (isRefreshingLivePrice) return;
+  isRefreshingLivePrice = true;
+
+  try {
+    const quote = await getMarketPrice(state.symbol);
+    if (!Number.isFinite(quote.price)) return;
+
+    const priceEl = document.getElementById('live-price');
+    priceEl.textContent = quote.price.toLocaleString('en-US', {
+      minimumFractionDigits: 2,
+      maximumFractionDigits: 2
+    });
+
+    const acc = await markToMarketAndCheckTriggers(state.symbol, quote.price);
+    renderSimAccount(acc, quote.price);
+  } catch (err) {
+    console.warn('[LivePrice] refresh failed:', err);
+  } finally {
+    isRefreshingLivePrice = false;
+  }
+}
 function renderSimAccount(acc, markPrice) {
   let usedMargin = 0;
   let upnl = 0;
@@ -303,7 +332,8 @@ function initEvents() {
       btn.classList.add('active');
       document.getElementById(btn.dataset.target).classList.add('active');
       if (btn.dataset.target === 'view-chart' && state.candles.length) {
-        drawCandlestickChart(document.getElementById('kline-canvas'), state.candles, state.indicators, {
+        drawCandlestickChart(docu
+ ment.getElementById('kline-canvas'), state.candles, state.indicators, {
           showEma: document.getElementById('chk-ema').checked,
           showBoll: document.getElementById('chk-boll').checked
         });
@@ -446,3 +476,6 @@ function initEvents() {
 
 initEvents();
 refreshAllData();
+
+if (livePriceTimer) clearInterval(livePriceTimer);
+livePriceTimer = setInterval(refreshLivePrice, 30000);
