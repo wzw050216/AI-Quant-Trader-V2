@@ -1,0 +1,229 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" />
+  <meta name="theme-color" content="#0b0e14" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+  <title>AI-Quant-Trader V2 | 永续合约量化研究终端</title>
+  <link rel="manifest" href="manifest.json" />
+  <link rel="apple-touch-icon" href="assets/icon-192.png" />
+  <link rel="stylesheet" href="css/style.css" />
+</head>
+<body>
+  <div id="app" class="app-shell">
+    <!-- 顶部状态栏 -->
+    <header class="top-bar">
+      <div class="brand">
+        <span class="badge-live" id="api-status-dot"></span>
+        <select id="symbol-select" class="symbol-select" aria-label="交易对选择">
+          <option value="BTCUSDT">BTC/USDT 永续</option>
+          <option value="ETHUSDT">ETH/USDT 永续</option>
+          <option value="SOLUSDT">SOL/USDT 永续</option>
+          <option value="BNBUSDT">BNB/USDT 永续</option>
+        </select>
+        <span class="source-tag" id="source-tag">BINANCE</span>
+      </div>
+      <div class="ticker-info">
+        <div id="live-price" class="price-main">--</div>
+        <div id="live-change" class="price-sub">--%</div>
+      </div>
+      <button id="btn-refresh" class="icon-btn" title="刷新行情">↻</button>
+    </header>
+
+    <!-- 主内容视图容器 -->
+    <main class="main-content">
+      <!-- 1. 行情与K线 -->
+      <section id="view-chart" class="view active">
+        <div class="tf-toolbar">
+          <button class="tf-btn" data-tf="15m">15m</button>
+          <button class="tf-btn active" data-tf="1h">1H</button>
+          <button class="tf-btn" data-tf="4h">4H</button>
+          <button class="tf-btn" data-tf="1d">1D</button>
+          <span class="spacer"></span>
+          <label class="toggle-chip"><input type="checkbox" id="chk-ema" checked /> EMA</label>
+          <label class="toggle-chip"><input type="checkbox" id="chk-boll" /> BOLL</label>
+        </div>
+        <div class="canvas-wrapper">
+          <canvas id="kline-canvas"></canvas>
+          <div id="crosshair-hud" class="hud-overlay"></div>
+        </div>
+        <div class="indicator-strip" id="indicator-strip">
+          <span>RSI(14): <b id="ind-rsi">--</b></span>
+          <span>ADX(14): <b id="ind-adx">--</b></span>
+          <span>ATR(14): <b id="ind-atr">--</b></span>
+          <span>HV(20): <b id="ind-hv">--</b></span>
+        </div>
+      </section>
+
+      <!-- 2. 多周期信号 -->
+      <section id="view-signal" class="view">
+        <div class="card">
+          <h3>多周期共振评分 (1D 40% + 4H 40% + 1H 20%)</h3>
+          <div class="score-hero">
+            <div class="score-circle" id="composite-score">--</div>
+            <div>
+              <div class="signal-verdict" id="signal-verdict">等待计算</div>
+              <div class="muted" id="signal-regime">市场状态: --</div>
+            </div>
+          </div>
+          <div class="tf-breakdown" id="tf-breakdown"></div>
+        </div>
+        <div class="card">
+          <h3>因子拆解明细</h3>
+          <div id="factor-details" class="list-stack"></div>
+        </div>
+      </section>
+
+      <!-- 3. 模拟交易 -->
+      <section id="view-trade" class="view">
+        <div class="card account-summary">
+          <div class="stat-grid">
+            <div><span class="muted">总权益 (USDT)</span><b id="sim-equity">10000.00</b></div>
+            <div><span class="muted">可用余额</span><b id="sim-balance">10000.00</b></div>
+            <div><span class="muted">未实现盈亏</span><b id="sim-upnl">0.00</b></div>
+            <div><span class="muted">净资金费支出（估算）</span><b id="sim-funding">0.00</b></div>
+          </div>
+        </div>
+        <div class="card">
+          <h3>永续合约模拟下单</h3><p class="muted">仅为模拟研究。手续费、滑点及资金费率采用固定假设，不代表交易所实际费率或强平规则。</p>
+          <div class="form-row">
+            <label>杠杆倍数 (<span id="lev-val">5</span>x)</label>
+            <input type="range" id="trade-leverage" min="1" max="20" value="5" />
+          </div>
+          <div class="form-grid-2">
+            <div>
+              <label>保证金 (USDT)</label>
+              <input type="number" id="trade-margin" value="500" min="10" step="10" />
+            </div>
+            <div>
+              <label>止损 / 止盈 (%)</label>
+              <div class="dual-input">
+                <input type="number" id="trade-sl-pct" value="2.0" step="0.5" placeholder="SL%" />
+                <input type="number" id="trade-tp-pct" value="4.0" step="0.5" placeholder="TP%" />
+              </div>
+            </div>
+          </div>
+          <div class="btn-group-2">
+            <button id="btn-open-long" class="btn btn-long">买入开多 (Long)</button>
+            <button id="btn-open-short" class="btn btn-short">卖出开空 (Short)</button>
+          </div>
+        </div>
+        <div class="card">
+          <h3>当前持仓 & 历史订单</h3>
+          <div id="positions-list" class="list-stack"></div>
+        </div>
+      </section>
+
+      <!-- 4. 风控与压力测试 -->
+      <section id="view-risk" class="view">
+        <div class="card">
+          <h3>ATR 动态仓位建议</h3>
+          <div class="form-grid-2">
+            <div>
+              <label>单笔最大风险 (%)</label>
+              <input type="number" id="risk-pct" value="1.5" step="0.1" max="10" />
+            </div>
+            <div>
+              <label>ATR 止损倍数</label>
+              <input type="number" id="risk-atr-mult" value="2.0" step="0.5" />
+            </div>
+          </div>
+          <div id="atr-sizing-output" class="highlight-box"></div>
+        </div>
+        <div class="card">
+          <h3>1x ~ 20x 杠杆插针爆仓压力测试</h3>
+          <div class="table-wrap">
+            <table class="data-table" id="stress-table">
+              <thead>
+                <tr><th>杠杆</th><th>强平跌幅</th><th>强平涨幅</th><th>风险评级</th></tr>
+              </thead>
+              <tbody></tbody>
+            </table>
+          </div>
+        </div>
+      </section>
+
+      <!-- 5. 策略回测 -->
+      <section id="view-backtest" class="view">
+        <div class="card">
+          <h3>严格顺序回测引擎 (i收线信号 → i+1开盘成交)</h3>
+          <div class="form-grid-2">
+            <div>
+              <label>回测周期</label>
+              <select id="bt-tf">
+                <option value="1h" selected>1H (500根)</option>
+                <option value="4h">4H (500根)</option>
+                <option value="1d">1D (365根)</option>
+              </select>
+            </div>
+            <div>
+              <label>单边手续费+滑点 (%)</label>
+              <input type="number" id="bt-fee" value="0.06" step="0.01" />
+            </div>
+          </div>
+          <button id="btn-run-bt" class="btn btn-primary full-width">运行零未来函数回测</button>
+        </div>
+        <div class="card">
+          <h3>净值曲线 & 核心绩效</h3>
+          <div class="canvas-wrapper small">
+            <canvas id="equity-canvas"></canvas>
+          </div>
+          <div id="bt-metrics" class="stat-grid mt-8"></div>
+        </div>
+      </section>
+
+      <!-- 6. 每日研报 -->
+      <section id="view-report" class="view">
+        <div class="card">
+          <div class="row-between">
+            <h3>每日市场量化研究报告</h3>
+            <div>
+              <button id="btn-gen-report" class="btn btn-sm btn-primary">生成今日报告</button>
+              <button id="btn-export-report" class="btn btn-sm">导出 JSON</button>
+            </div>
+          </div>
+          <div id="report-content" class="report-body"></div>
+        </div>
+      </section>
+
+      <!-- 7. 系统设置 -->
+      <section id="view-settings" class="view">
+        <div class="card">
+          <h3>数据源与仿真参数设置</h3>
+          <div class="form-row">
+            <label>主行情源优先级</label>
+            <select id="cfg-primary-source">
+              <option value="binance">Binance Futures (fapi)</option>
+              <option value="okx">OKX Swap (USDT永续)</option>
+            </select>
+          </div>
+          <div class="form-row">
+            <label>初始模拟资金 (USDT)</label>
+            <input type="number" id="cfg-init-capital" value="10000" />
+          </div>
+          <div class="btn-group-2">
+            <button id="btn-save-cfg" class="btn btn-primary">保存配置</button>
+            <button id="btn-reset-db" class="btn btn-danger">重置模拟账户与缓存</button>
+          </div>
+          <p class="muted mt-8">说明：系统采用纯前端本地 IndexedDB 存储，行情直连公共接口，无任何私钥上传风险。</p>
+        </div>
+      </section>
+    </main>
+
+    <!-- 底部7栏触屏导航 -->
+    <nav class="bottom-nav" aria-label="主导航">
+      <button class="nav-item active" data-target="view-chart"><span>📈</span><small>行情</small></button>
+      <button class="nav-item" data-target="view-signal"><span>🧭</span><small>信号</small></button>
+      <button class="nav-item" data-target="view-trade"><span>⚡</span><small>模拟</small></button>
+      <button class="nav-item" data-target="view-risk"><span>🛡️</span><small>风控</small></button>
+      <button class="nav-item" data-target="view-backtest"><span>🧪</span><small>回测</small></button>
+      <button class="nav-item" data-target="view-report"><span>📑</span><small>研报</small></button>
+      <button class="nav-item" data-target="view-settings"><span>⚙️</span><small>设置</small></button>
+    </nav>
+  </div>
+
+  <script type="module" src="js/app.js"></script>
+</body>
+</html>
