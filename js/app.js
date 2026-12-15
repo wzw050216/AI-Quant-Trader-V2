@@ -146,17 +146,12 @@ async function refreshAllData() {
   const dot = document.getElementById('api-status-dot');
   const srcTag = document.getElementById('source-tag');
 
-  const [mainFeed, feed1d, feed4h, feed1h, liveQuote] = await Promise.all([
-  getMarketKlines(state.symbol, state.timeframe, 250),
-  getMarketKlines(state.symbol, '1d', 220),
-  getMarketKlines(state.symbol, '4h', 220),
-  getMarketKlines(state.symbol, '1h', 220),
-  getMarketPrice(state.symbol)
-]);
+   const [mainFeed, feed1d, feed4h, feed1h, liveQuote] = await Promise.all([
     getMarketKlines(state.symbol, state.timeframe, 250),
     getMarketKlines(state.symbol, '1d', 220),
     getMarketKlines(state.symbol, '4h', 220),
-    getMarketKlines(state.symbol, '1h', 220)
+    getMarketKlines(state.symbol, '1h', 220),
+    getMarketPrice(state.symbol)
   ]);
 
   state.candles = mainFeed.candles;
@@ -332,8 +327,7 @@ function initEvents() {
       btn.classList.add('active');
       document.getElementById(btn.dataset.target).classList.add('active');
       if (btn.dataset.target === 'view-chart' && state.candles.length) {
-        drawCandlestickChart(docu
- ment.getElementById('kline-canvas'), state.candles, state.indicators, {
+        drawCandlestickChart(document.getElementById('kline-canvas'), state.candles, state.indicators, {
           showEma: document.getElementById('chk-ema').checked,
           showBoll: document.getElementById('chk-boll').checked
         });
